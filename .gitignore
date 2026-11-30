@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# PyInstaller output
+build/
+dist/
+*.spec
+Scryfall PNG Downloader/
+
+# Binary archives
+*.7z
+
+# Runtime caches and partial downloads
+card-back.jpg
+*.part

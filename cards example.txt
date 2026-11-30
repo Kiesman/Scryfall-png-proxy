@@ -1,0 +1,13 @@
+# One card per line. Lines starting with # are ignored.
+# Counts work: "4 Lightning Bolt", "1x Sol Ring" or "Bolt x3".
+# Arena deck exports paste straight in (Deck/Sideboard headers, "4 Shock (M21)").
+# Pin a set with "Name|setcode", or an exact printing / alternate art
+# (showcase, borderless, specific land art, ...) with "Name|setcode|number".
+4 Lightning Bolt
+4 Shock (m21)
+2 Forest|m21|272
+2 Forest|m21|313
+1x Sol Ring
+Delver of Secrets
+Black Lotus|lea
+Totally Made Up Card
