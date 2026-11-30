@@ -73,12 +73,14 @@ These decisions were each explicitly requested - preserve them:
    100%, **flush spacing (gutter 0)**, **crop-cross guides (grey 0.5)**, card
    backs **off** by default.
 4b. **Cricut mode** (`cricut=True`, GUI checkbox "Cricut Template Spacing",
-   CLI `--pdf-cricut`): overrides everything layout-related - landscape, true
-   size (scale forced to 1.0), 2 mm gaps, 8 per page, and the grid origin
-   pinned to **x=8 mm from the left short edge, top=3.5 mm below the top long
-   edge** of the landscape sheet (a Cricut cutting template's registration).
-   In the GUI, checking it disables the Layout / Per page / Spacing / Scale
-   widgets. Geometry is covered by the fake-canvas test pattern.
+   CLI `--pdf-cricut`): aligns the print to the cut geometry in
+   `cutting_template_front_page_1.svg` - Letter landscape, 4x2 cut rects of
+   63.01317 x 88.011 mm, first cut at x=7.70467 / y=17.94933 from the top
+   left, pitches 66.9925 / 91.99034 mm (constants in the `CRICUT` dict).
+   Cards print at true 2.5x3.5 in, centered on each cut rect - the blade
+   cuts ~0.24 mm inside the print horizontally, ~0.44 mm vertically.
+   Scale, orientation, per page and spacing are forced; the GUI disables
+   those widgets. Geometry is covered by the fake-canvas test pattern.
 5. **Guide geometry**: positions come from the *exact edges of every card*
    (both sides of a gutter), never from `i*(card+gutter)` - that older formula
    was a real bug. Full lines extend 4 mm past the grid into the margins so

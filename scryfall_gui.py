@@ -41,11 +41,14 @@ FORMAT_HELP = (
 )
 
 CRICUT_HELP = (
-    "Matches the printed sheet to a Cricut cutting template.\n"
+    "Matches the printed sheet to the Cricut/Silhouette cutting\n"
+    "template (cutting_template_front_page_1.svg).\n"
     "\n"
-    "Cards are placed 8 mm from the left short edge and 3.5 mm from\n"
-    "the top long edge of the landscape sheet, 2 mm apart, at true\n"
-    "2.5 x 3.5 inch size (8 per page).\n"
+    "Letter landscape, 8 cards in a 4x2 grid. Cut rectangles are\n"
+    "63.013 x 88.011 mm, starting 7.705 mm from the left edge and\n"
+    "17.949 mm from the top, 3.98 mm apart. Cards print at true\n"
+    "2.5 x 3.5 in centered on each cut rectangle, so the blade\n"
+    "cuts just inside the printed edge.\n"
     "\n"
     "Layout, per page, spacing and scale are overridden while this is on."
 )

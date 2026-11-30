@@ -372,7 +372,7 @@ def main() -> int:
     parser.add_argument("--pdf-margin", type=float, default=4.0, help="PDF page margin in mm (default: 4)")
     parser.add_argument("--pdf-gutter", type=float, default=0.0, help="spacing between cards in mm, 0 = flush (default: 0)")
     parser.add_argument("--pdf-bleed", type=float, default=0.0, help="black bleed around cards in mm (default: 0)")
-    parser.add_argument("--pdf-cricut", action="store_true", help="Cricut template layout: first card 8mm from the left short edge, 3.5mm from the top long edge (landscape), 2mm apart, true size, 8 per page")
+    parser.add_argument("--pdf-cricut", action="store_true", help="align the grid to cutting_template_front_page_1.svg (Letter landscape, 4x2 cut rects 63.013x88.011mm, images centered on cuts)")
     parser.add_argument("--pdf-out", default="cards.pdf", help="PDF file name (default: cards.pdf)")
     args = parser.parse_args()
 
