@@ -139,3 +139,12 @@ folder has ~1001 files and launch-test the exe afterward.
 Everything above is implemented and tested as of 2026-11. Ideas discussed but
 not built: a "retry failed cards only" button, an in-GUI PDF preview, token
 auto-import, a custom exe icon. Ask the user before adding scope.
+
+## Releases
+
+GitHub: `Kiesman/Scryfall-png-proxy`. Release procedure: annotated tag
+(`git tag -a vX.Y.Z -m "..."`, `git push origin vX.Y.Z`), then create the
+Release via the REST API and upload the zipped app folder
+(`Scryfall-PNG-Downloader-vX.Y.Z.zip`) as an asset. The API token comes from
+`git credential fill` (Git Credential Manager) - use it in a header, never
+print it. Kill running app instances before zipping (locked DLLs).
