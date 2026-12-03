@@ -139,6 +139,89 @@ def _grid(page_w: float, page_h: float, opts: PdfOptions, cw: float, ch: float):
     return cols, rows, warning
 
 
+@dataclass
+class GridGeometry:
+    """Resolved page/grid geometry in mm, shared by the PDF and SVG builders."""
+    page_w: float
+    page_h: float
+    cols: int
+    rows: int
+    cell_w: float          # printed image size
+    cell_h: float
+    images: list           # [(x, y)] bottom-left of each printed image (PDF coords)
+    cut_w: float           # cutting-template rectangle size
+    cut_h: float
+    cuts: list             # [(x, y)] top-left of each cut rect, y from the page top
+    guide_params: tuple    # (x0, y_top, cols, rows, cell_w, cell_h, gap) for guides
+    bleed: float           # print bleed around the cut rect
+    gap: float             # cut-to-cut gap
+    warning: str | None = None
+
+
+def normalize_options(opts: PdfOptions) -> PdfOptions:
+    """Apply the forced Cricut-mode settings (returns a copy when changed)."""
+    if opts.cricut:
+        # Registered to the cut geometry in cutting_template_front_page_1.svg
+        # (Letter landscape, 4x2 cut grid; images centered on the cut rects).
+        return replace(opts, landscape=True, scale=1.0, per_page=8,
+                       columns=0, rows=0, gutter_mm=0.0)
+    return opts
+
+
+def grid_geometry(opts: PdfOptions) -> GridGeometry:
+    """Compute the page grid for (normalized) options."""
+    if opts.paper not in PAPERS:
+        raise ValueError(f"unknown paper size '{opts.paper}'")
+    page_w, page_h = PAPERS[opts.paper]
+    if opts.landscape:
+        page_w, page_h = page_h, page_w
+    cw, ch = CARD_W_MM * opts.scale, CARD_H_MM * opts.scale
+
+    images: list[tuple[float, float]] = []
+    cuts: list[tuple[float, float]] = []
+    warning = None
+
+    if opts.cricut:
+        # Images centered on the template cut rects (built-in print bleed).
+        cols, rows = CRICUT["cols"], CRICUT["rows"]
+        cut_w, cut_h = CRICUT["w"], CRICUT["h"]
+        bleed_x = (cw - cut_w) / 2
+        bleed_y = (ch - cut_h) / 2
+        right = CRICUT["x"] + (cols - 1) * CRICUT["col_pitch"] + cut_w + bleed_x
+        bottom = CRICUT["y_top"] + (rows - 1) * CRICUT["row_pitch"] + cut_h + bleed_y
+        if right > page_w + 1e-6 or bottom > page_h + 1e-6:
+            raise ValueError(f"cut template does not fit on {opts.paper} paper")
+        gap = CRICUT["col_pitch"] - cut_w
+        for row in range(rows):
+            for col in range(cols):
+                cut_x = CRICUT["x"] + col * CRICUT["col_pitch"]
+                cut_y = CRICUT["y_top"] + row * CRICUT["row_pitch"]  # from the page top
+                cuts.append((cut_x, cut_y))
+                images.append((cut_x - bleed_x, page_h - cut_y - cut_h - bleed_y))
+        guide_params = (CRICUT["x"], page_h - CRICUT["y_top"], cols, rows,
+                        cut_w, cut_h, gap)
+        bleed = bleed_x
+    else:
+        cols, rows, warning = _grid(page_w, page_h, opts, cw, ch)
+        cut_w, cut_h = cw, ch
+        gap = opts.gutter_mm
+        grid_w = cols * cw + (cols - 1) * gap
+        grid_h = rows * ch + (rows - 1) * gap
+        x0 = (page_w - grid_w) / 2
+        y_top = (page_h + grid_h) / 2
+        for row in range(rows):
+            for col in range(cols):
+                x = x0 + col * (cw + gap)
+                y = y_top - (row + 1) * ch - row * gap  # bottom edge of the image
+                images.append((x, y))
+                cuts.append((x, page_h - (y + ch)))       # SVG: y from the page top
+        guide_params = (x0, y_top, cols, rows, cw, ch, gap)
+        bleed = opts.bleed_mm
+
+    return GridGeometry(page_w, page_h, cols, rows, cw, ch, images, cut_w, cut_h,
+                        cuts, guide_params, bleed, gap, warning)
+
+
 def build_pdf(items, out_path, opts: PdfOptions | None = None, log=print):
     """Build the print-and-cut PDF.
 
@@ -151,31 +234,19 @@ def build_pdf(items, out_path, opts: PdfOptions | None = None, log=print):
     from reportlab.lib.units import mm
     from reportlab.pdfgen import canvas as pdfcanvas
 
-    opts = opts or PdfOptions()
+    opts = normalize_options(opts or PdfOptions())
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    if opts.paper not in PAPERS:
-        raise ValueError(f"unknown paper size '{opts.paper}'")
     if opts.guides not in GUIDE_STYLES:
         raise ValueError(f"unknown guide style '{opts.guides}'")
 
-    if opts.cricut:
-        # Registered to the cut geometry in cutting_template_front_page_1.svg
-        # (Letter landscape, 4x2 cut grid; images centered on the cut rects).
-        opts = replace(opts, landscape=True, scale=1.0, per_page=8,
-                       columns=0, rows=0, gutter_mm=0.0)
-
-    page_w, page_h = PAPERS[opts.paper]
-    if opts.landscape:
-        page_w, page_h = page_h, page_w
-    cw, ch = CARD_W_MM * opts.scale, CARD_H_MM * opts.scale
-    if opts.cricut:
-        cols, rows = CRICUT["cols"], CRICUT["rows"]
-    else:
-        cols, rows, grid_warning = _grid(page_w, page_h, opts, cw, ch)
-        if grid_warning:
-            log(f"[warn] {grid_warning}", "fail")
+    geom = grid_geometry(opts)
+    if geom.warning:
+        log(f"[warn] {geom.warning}", "fail")
+    page_w, page_h = geom.page_w, geom.page_h
+    cols, rows = geom.cols, geom.rows
+    cw, ch = geom.cell_w, geom.cell_h
     per_page = cols * rows
 
     cells: list[Path] = []
@@ -202,40 +273,10 @@ def build_pdf(items, out_path, opts: PdfOptions | None = None, log=print):
     canvas = pdfcanvas.Canvas(str(out_path), pagesize=(page_w * mm, page_h * mm))
     canvas.setTitle("Proxy sheets - Scryfall PNG Downloader")
 
-    # Grid geometry (mm coordinates, origin bottom-left)
-    if opts.cricut:
-        # Images centered on the template cut rects (built-in print bleed).
-        bleed_x = (cw - CRICUT["w"]) / 2
-        bleed_y = (ch - CRICUT["h"]) / 2
-        right = CRICUT["x"] + (CRICUT["cols"] - 1) * CRICUT["col_pitch"] + CRICUT["w"] + bleed_x
-        bottom = CRICUT["y_top"] + (CRICUT["rows"] - 1) * CRICUT["row_pitch"] + CRICUT["h"] + bleed_y
-        if right > page_w + 1e-6 or bottom > page_h + 1e-6:
-            raise ValueError(f"cut template does not fit on {opts.paper} paper")
+    def cell_xy(index: int):
+        return geom.images[index]
 
-        def cell_xy(index: int):
-            col, row = index % cols, index // cols
-            cut_x = CRICUT["x"] + col * CRICUT["col_pitch"]
-            cut_y_top = CRICUT["y_top"] + row * CRICUT["row_pitch"]
-            x = cut_x - bleed_x
-            y = page_h - cut_y_top - CRICUT["h"] - bleed_y  # bottom edge of the image
-            return x, y
-
-        guide_params = (CRICUT["x"], page_h - CRICUT["y_top"], cols, rows,
-                        CRICUT["w"], CRICUT["h"],
-                        CRICUT["col_pitch"] - CRICUT["w"])
-    else:
-        grid_w = cols * cw + (cols - 1) * opts.gutter_mm
-        grid_h = rows * ch + (rows - 1) * opts.gutter_mm
-        x0 = (page_w - grid_w) / 2
-        y_top = (page_h + grid_h) / 2
-
-        def cell_xy(index: int):
-            col, row = index % cols, index // cols
-            x = x0 + col * (cw + opts.gutter_mm)
-            y = y_top - (row + 1) * ch - row * opts.gutter_mm  # bottom edge of the cell
-            return x, y
-
-        guide_params = (x0, y_top, cols, rows, cw, ch, opts.gutter_mm)
+    guide_params = geom.guide_params
 
     def draw_image_page(images_by_cell: dict[int, Path], page_number: int):
         canvas.saveState()
@@ -280,6 +321,71 @@ def build_pdf(items, out_path, opts: PdfOptions | None = None, log=print):
 
     canvas.save()
     return total_pages, len(cells)
+
+
+CARD_CORNER_RADIUS_MM = 2.5  # MTG card corner radius, as used by cutting templates
+
+
+def build_cutting_svg(opts: PdfOptions | None, out_path, log=print) -> int:
+    """Write a Proxxied-compatible cutting-template SVG for the grid.
+
+    One red rounded rectangle per grid cell at the exact blade positions of
+    the matching printed sheet (same grid code as build_pdf). Import into
+    Cricut Design Space or Silhouette Studio. Returns the rectangle count.
+    """
+    opts = normalize_options(opts or PdfOptions())
+    geom = grid_geometry(opts)
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    w, h = geom.page_w, geom.page_h
+    r = CARD_CORNER_RADIUS_MM
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<svg xmlns="http://www.w3.org/2000/svg"',
+        f'     width="{w:g}mm"',
+        f'     height="{h:g}mm"',
+        f'     viewBox="0 0 {w:g} {h:g}">',
+        "",
+        "  <!--",
+        "    Cutting template for Cricut / Silhouette",
+        "    Generated by Scryfall PNG Downloader",
+        "    ",
+        f"    Page: {w:.1f}mm x {h:.1f}mm",
+        f"    Cards: {len(geom.cuts)} cards ({geom.cut_w:.2f}mm x {geom.cut_h:.2f}mm) "
+        f"in {geom.cols}x{geom.rows} grid",
+        f"    Bleed: {geom.bleed:.2f}mm",
+        f"    Spacing: {geom.gap:.2f}mm",
+        f"    Corner radius: {r}mm",
+        "  -->",
+        "",
+        "  <style>",
+        "    .cut-line {",
+        "      fill: none;",
+        "      stroke: #FF0000;",
+        "      stroke-width: 0.1;",
+        "    }",
+        "  </style>",
+        "",
+        "  <!-- Page boundary anchors (no stroke, establishes bounding box) -->",
+        '  <circle cx="0" cy="0" r="0.01" fill="none" stroke="none"/>',
+        f'  <circle cx="{w:g}" cy="0" r="0.01" fill="none" stroke="none"/>',
+        f'  <circle cx="0" cy="{h:g}" r="0.01" fill="none" stroke="none"/>',
+        f'  <circle cx="{w:g}" cy="{h:g}" r="0.01" fill="none" stroke="none"/>',
+        "",
+        "  <!-- Card cut lines -->",
+        f'  <g transform="rotate(0 {w / 2:g} {h / 2:g})">',
+    ]
+    for x, y in geom.cuts:
+        cx, cy = x + geom.cut_w / 2, y + geom.cut_h / 2
+        lines.append(
+            f'    <rect class="cut-line" x="{x:.5f}" y="{y:.5f}" '
+            f'width="{geom.cut_w:.5f}" height="{geom.cut_h:.5f}" '
+            f'rx="{r}" ry="{r}" transform="rotate(0 {cx:.5f} {cy:.5f})"/>'
+        )
+    lines += ["  </g>", "", "</svg>", ""]
+    out_path.write_text("\n".join(lines), encoding="utf-8")
+    return len(geom.cuts)
 
 
 def _draw_guides(canvas, opts: PdfOptions, x0, y_top, cols, rows, cell_w, cell_h, gap):

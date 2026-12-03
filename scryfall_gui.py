@@ -53,6 +53,16 @@ CRICUT_HELP = (
     "Layout, per page, spacing and scale are overridden while this is on."
 )
 
+SVG_HELP = (
+    "Writes a cutting-template SVG instead of a PDF: one red rounded\n"
+    "rectangle per card at the exact blade positions of the matching\n"
+    "printed sheet.\n"
+    "\n"
+    "Workflow: print the PDF with this box unchecked, then check it and\n"
+    "click Create SVG. Import the SVG into Cricut Design Space or\n"
+    "Silhouette Studio and cut."
+)
+
 
 def default_output_dir() -> str:
     """A friendly default save location, so images don't end up in Downloads."""
@@ -69,14 +79,14 @@ if sys.platform == "win32":  # crisp text on high-DPI displays
         pass
 
 
-def _next_pdf_path(out_dir: Path, base: str = "cards") -> Path:
-    """First free file name: cards.pdf, cards-2.pdf, cards-3.pdf, ..."""
+def _next_pdf_path(out_dir: Path, base: str = "cards", suffix: str = ".pdf") -> Path:
+    """First free file name: cards.pdf, cards-2.pdf, ... (any base/suffix)."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    candidate = out_dir / f"{base}.pdf"
+    candidate = out_dir / f"{base}{suffix}"
     n = 1
     while candidate.exists():
         n += 1
-        candidate = out_dir / f"{base}-{n}.pdf"
+        candidate = out_dir / f"{base}-{n}{suffix}"
     return candidate
 
 
@@ -240,6 +250,14 @@ class App(tk.Tk):
         cricut_check.grid(row=3, column=0, columnspan=3, sticky="w", padx=8, pady=(2, 8))
         ToolTip(cricut_check, CRICUT_HELP)
 
+        self.svg_var = tk.BooleanVar(value=False)
+        svg_check = ttk.Checkbutton(
+            pdf_frame, text="SVG cutting template instead of PDF",
+            variable=self.svg_var, command=self._on_svg_toggle,
+        )
+        svg_check.grid(row=3, column=3, columnspan=3, sticky="w", padx=8, pady=(2, 8))
+        ToolTip(svg_check, SVG_HELP)
+
         buttons = ttk.Frame(self)
         buttons.pack(fill="x", padx=12)
         self.download_btn = ttk.Button(buttons, text="Download", command=self._start)
@@ -334,6 +352,11 @@ class App(tk.Tk):
             state="disabled" if self.cricut_var.get() else "normal"
         )
 
+    def _on_svg_toggle(self):
+        self.create_pdf_btn.configure(
+            text="Create SVG" if self.svg_var.get() else "Create PDF"
+        )
+
     def _pdf_options(self):
         """Read the PDF widgets into a PdfOptions object."""
         from scryfall_pdf import GUIDE_LABELS, PdfOptions
@@ -365,6 +388,17 @@ class App(tk.Tk):
         opts = self._pdf_options()
         out_dir = Path(self.output_var.get().strip() or "scryfall_pngs")
 
+        if self.svg_var.get():
+            # Cutting template only depends on the grid, not on the cards.
+            svg_path = _next_pdf_path(out_dir, base="cutting_template", suffix=".svg")
+            self._set_running(True, cancellable=False)
+            self.status_var.set("Creating SVG...")
+            self.worker = threading.Thread(
+                target=self._pdf_work, args=([], svg_path, opts, True), daemon=True
+            )
+            self.worker.start()
+            return
+
         items, missing = self._pdf_items(out_dir)
         if self.pending_failed:
             for name in self.pending_failed:
@@ -379,7 +413,7 @@ class App(tk.Tk):
         self._set_running(True, cancellable=False)
         self.status_var.set("Creating PDF...")
         self.worker = threading.Thread(
-            target=self._pdf_work, args=(items, pdf_path, opts), daemon=True
+            target=self._pdf_work, args=(items, pdf_path, opts, False), daemon=True
         )
         self.worker.start()
 
@@ -421,15 +455,21 @@ class App(tk.Tk):
             )
         return [(p, 1) for p in pngs], []
 
-    def _pdf_work(self, items, pdf_path, opts):
+    def _pdf_work(self, items, out_path, opts, as_svg=False):
         def log(line, tag=None):
             self.queue.put(("line", line, tag))
 
         try:
-            from scryfall_pdf import build_pdf
+            if as_svg:
+                from scryfall_pdf import build_cutting_svg
 
-            pages, cards = build_pdf(items, pdf_path, opts, log=log)
-            self.queue.put(("pdf_done", pages, cards, str(pdf_path)))
+                count = build_cutting_svg(opts, out_path, log=log)
+                self.queue.put(("pdf_done", 1, count, str(out_path), "SVG"))
+            else:
+                from scryfall_pdf import build_pdf
+
+                pages, cards = build_pdf(items, out_path, opts, log=log)
+                self.queue.put(("pdf_done", pages, cards, str(out_path), "PDF"))
         except Exception as err:
             self.queue.put(("error", str(err)))
 
@@ -478,9 +518,15 @@ class App(tk.Tk):
                     self.status_var.set(summary)
                     self._set_running(False)
                 elif kind == "pdf_done":
-                    pages, cards, path = msg[1], msg[2], msg[3]
-                    self._log_line(f"[ ok ] PDF saved: {path} ({pages} pages, {cards} cards)", "ok")
-                    self.status_var.set(f"PDF created: {pages} pages, {cards} cards")
+                    pages, cards, path, label = msg[1], msg[2], msg[3], msg[4]
+                    if label == "SVG":
+                        self._log_line(f"[ ok ] SVG saved: {path} ({cards} cut rectangles)", "ok")
+                        self.status_var.set(f"SVG created: {cards} cut rectangles")
+                    else:
+                        self._log_line(
+                            f"[ ok ] PDF saved: {path} ({pages} pages, {cards} cards)", "ok"
+                        )
+                        self.status_var.set(f"PDF created: {pages} pages, {cards} cards")
                     self._set_running(False)
                 elif kind == "error":
                     self._log_line(f"error: {msg[1]}", "fail")

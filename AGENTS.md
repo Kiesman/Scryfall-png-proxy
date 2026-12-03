@@ -81,6 +81,16 @@ These decisions were each explicitly requested - preserve them:
    cuts ~0.24 mm inside the print horizontally, ~0.44 mm vertically.
    Scale, orientation, per page and spacing are forced; the GUI disables
    those widgets. Geometry is covered by the fake-canvas test pattern.
+4c. **SVG cutting-template export** (GUI checkbox "SVG cutting template
+   instead of PDF" next to the Cricut checkbox): Create then writes
+   `cutting_template.svg`, `cutting_template-2.svg`, ... instead of a PDF -
+   a Proxxied-compatible SVG (`build_cutting_svg` in scryfall_pdf.py: page
+   anchors, `.cut-line` red rects, corner radius 2.5) with one rect per grid
+   cell at the exact blade positions of the matching PDF. Both builders share
+   `grid_geometry()` / `normalize_options()`. The template depends only on
+   the grid, so it is created even with no cards. Workflow: print the PDF
+   (box unchecked), then export the SVG and import it into Cricut Design
+   Space / Silhouette Studio.
 5. **Guide geometry**: positions come from the *exact edges of every card*
    (both sides of a gutter), never from `i*(card+gutter)` - that older formula
    was a real bug. Full lines extend 4 mm past the grid into the margins so
@@ -99,27 +109,8 @@ These decisions were each explicitly requested - preserve them:
 ## Testing (do this before shipping changes)
 
 - `python -m py_compile scryfall_png.py scryfall_gui.py scryfall_pdf.py`
-- Headless GUI pattern: `App()` + `withdraw()`, set widget vars, `_start()`,
-  `worker.join()`, `_drain_queue()`, assert on `status_var` / log text.
-- PDF geometry: monkeypatch `reportlab.pdfgen.canvas.Canvas` with a recorder
-  class before calling `build_pdf`, then assert line coordinates in mm against
-  independently computed card edges. Do not trust eyeballing - a previous
-  guide-positioning bug shipped because it was only eyeballed.
-- PDF page count via regex `/Type\s*/Page[^s]` over the file bytes.
-
-## Building the shareable app (folder build, onedir - deliberately NOT onefile)
-
-```powershell
-python -m PyInstaller --windowed --clean --name "Scryfall PNG Downloader" "Scryfall PNG Downloader.pyw"
-```
-
-Then move `dist\Scryfall PNG Downloader\` over the existing folder at the
-project root and delete `build\`, `dist\`, and the `.spec`.
-
-**Critical: kill every running instance of `Scryfall PNG Downloader.exe`
-first.** A running instance locks DLLs; attempting to delete/replace the
-folder mid-run once left it corrupted (23 of 1001 files). Verify the final
-folder has ~1001 files and launch-test the exe afterward.
+- GUI and PDF-geometry test patterns: load the `gui-headless` and
+  `pdf-geometry` skills before writing tests.
 
 ## Gotchas / notes
 
@@ -142,11 +133,6 @@ Everything above is implemented and tested as of 2026-11. Ideas discussed but
 not built: a "retry failed cards only" button, an in-GUI PDF preview, token
 auto-import, a custom exe icon. Ask the user before adding scope.
 
-## Releases
+## Build and release
 
-GitHub: `Kiesman/Scryfall-png-proxy`. Release procedure: annotated tag
-(`git tag -a vX.Y.Z -m "..."`, `git push origin vX.Y.Z`), then create the
-Release via the REST API and upload the zipped app folder
-(`Scryfall-PNG-Downloader-vX.Y.Z.zip`) as an asset. The API token comes from
-`git credential fill` (Git Credential Manager) - use it in a header, never
-print it. Kill running app instances before zipping (locked DLLs).
+Procedures live in the `build-exe` and `release` skills.
